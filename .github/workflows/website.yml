@@ -2,8 +2,10 @@ name: VPace website
 on:
   push:
     branches: [main]
-  release:
-    types: [published, edited, deleted, released]
+  # Pages accepts main but not tag refs. Always deploy the default branch.
+  workflow_run:
+    workflows: ["VPace release published"]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
