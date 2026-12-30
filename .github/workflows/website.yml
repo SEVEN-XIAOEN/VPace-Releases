@@ -42,3 +42,42 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+  cloudflare:
+    name: Publish static files for Cloudflare Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          path: repo
+      - uses: actions/download-artifact@v5
+        with:
+          name: github-pages
+          path: artifact
+      - name: Mirror the GitHub Pages artifact on the cloudflare branch
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          mkdir public
+          tar -xf ../artifact/artifact.tar -C public
+          test -s public/index.html
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Build an independent tree containing only the published site.
+          git read-tree --empty
+          git add -f public
+          tree=$(git write-tree)
+          parents=()
+          if git ls-remote --exit-code origin refs/heads/cloudflare; then
+            git fetch --depth=1 origin refs/heads/cloudflare
+            if [ "$tree" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then
+              echo 'Site is already current.'
+              exit 0
+            fi
+            parents=(-p FETCH_HEAD)
+          fi
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "Publish VPace website from $(git rev-parse --short HEAD)")
+          git push origin "$commit:refs/heads/cloudflare"
