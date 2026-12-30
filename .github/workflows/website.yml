@@ -2,82 +2,28 @@ name: VPace website
 on:
   push:
     branches: [main]
-  # Pages accepts main but not tag refs. Always deploy the default branch.
-  workflow_run:
-    workflows: ["VPace release published"]
-    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
+  pages: write
+  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: main
           persist-credentials: false
-      - name: Render public release information
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/SEVEN-XIAOEN/VPace-Releases/releases/latest > latest.json
-          gh api repos/SEVEN-XIAOEN/VPace-Releases/releases > releases.json
-          node render.mjs
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: docs
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-  cloudflare:
-    name: Publish static files for Cloudflare Pages
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: main
-          path: repo
-      - uses: actions/download-artifact@v5
-        with:
-          name: github-pages
-          path: artifact
-      - name: Mirror the GitHub Pages artifact on the cloudflare branch
-        working-directory: repo
-        run: |
-          set -euo pipefail
-          mkdir public
-          tar -xf ../artifact/artifact.tar -C public
-          test -s public/index.html
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # Build an independent tree containing only the published site.
-          git read-tree --empty
-          git add -f public
-          tree=$(git write-tree)
-          parents=()
-          if git ls-remote --exit-code origin refs/heads/cloudflare; then
-            git fetch --depth=1 origin refs/heads/cloudflare
-            if [ "$tree" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then
-              echo 'Site is already current.'
-              exit 0
-            fi
-            parents=(-p FETCH_HEAD)
-          fi
-          commit=$(git commit-tree "$tree" "${parents[@]}" -m "Publish VPace website from $(git rev-parse --short HEAD)")
-          git push origin "$commit:refs/heads/cloudflare"
